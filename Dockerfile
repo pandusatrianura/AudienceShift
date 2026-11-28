@@ -8,6 +8,9 @@ WORKDIR /build
 # Install CA certificates and build tools
 RUN apk add --no-cache ca-certificates git tzdata
 
+# Enable automatic toolchain upgrades if required
+ENV GOTOOLCHAIN=auto
+
 # Cache Go modules
 COPY go.mod go.sum ./
 RUN go mod download
