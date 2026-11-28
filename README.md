@@ -49,14 +49,14 @@ flowchart LR
    Multiple developers or staging services can connect to the *same* tunnel identifier simultaneously (`audienceshift listen --id team-shared 3000`). The relay server multicasts incoming public webhooks concurrently across all connected sessions, capturing local execution and TUI inspection on all machines without needing multiple ngrok accounts or URLs.
 3. **💾 Embedded Persistent Storage & Dead Letter Queue (DLQ):**  
    Automatically persists captured webhooks into a local embedded BoltDB file (`.audienceshift.db`) across restarts (pure Go, zero external databases, with `--memory-only` opt-out). Tracks failed deliveries in a Dead Letter Queue with paced bulk resend capabilities (`audienceshift` Web Studio and API).
-4. **🧬 1-Click Type & Schema Synthesizer (Go, TypeScript & Zod):**  
-   Press `g` in the Terminal TUI or click the **Types** tab in Web Studio to instantly generate idiomatic Go structs (with `json:"..."` tags), TypeScript interfaces, and runtime Zod schemas directly from any captured JSON payload.
+4. **🧬 Multi-Language Type & Schema Synthesizer (Go, TypeScript, Zod, Python & Rust):**  
+   Press `g` in the Terminal TUI or click the **Types** tab in Web Studio to instantly generate idiomatic Go structs (with `json:"..."` tags), TypeScript interfaces, runtime Zod schemas, Python (Pydantic v2 `BaseModel`), and Rust (`serde::Deserialize` structs) directly from any captured JSON payload.
 5. **✈️ Offline Standalone Mock Webhook Receiver (`mock` Mode):**  
    Working on a plane, train, or isolated Docker network? Run `audienceshift mock 3000` to capture, inspect, and replay webhooks locally—100% offline without needing a VPS or internet connection.
 6. **⚡ 1-Key Replay & In-Place Mutation Engine:**  
    Highlight any received webhook in your terminal and press `r` to instantly re-fire it against `localhost:8080`. Press `m` or use the Web Studio to mutate headers and JSON payloads to test edge cases without touching third-party dashboards.
 7. **🔐 Smart Signature Auto-Detection & Recalculation:**  
-   Detects provider HMAC signatures and verification tokens across **Stripe** (with timestamp tolerance refresh), **Midtrans** (SHA-512 `signature_key`), **GitHub** (`X-Hub-Signature-256`), **Slack** (`v0=...`), **Shopify** (`X-Shopify-Hmac-Sha256`), **Xendit** (`X-Callback-Token`), **GitLab** (`X-Gitlab-Token`), **Discord** (`X-Signature-Ed25519`), and **Twilio** (`X-Twilio-Signature`). When mutating payloads, AudienceShift automatically recalculates valid cryptographic signatures using your test secret so your local verification middleware passes.
+   Detects provider HMAC signatures and verification tokens across **Stripe** (with timestamp tolerance refresh), **Midtrans** (SHA-512 `signature_key`), **GitHub** (`X-Hub-Signature-256`), **Slack** (`v0=...`), **Shopify** (`X-Shopify-Hmac-Sha256`), **Xendit** (`X-Callback-Token`), **GitLab** (`X-Gitlab-Token`), **Discord** (`X-Signature-Ed25519`), **Twilio** (`X-Twilio-Signature`), **LemonSqueezy** (`X-Signature`), **Paddle** (`Paddle-Signature`), and **Razorpay** (`X-Razorpay-Signature`). When mutating payloads, AudienceShift automatically recalculates valid cryptographic signatures using your test secret so your local verification middleware passes.
 8. **🔒 Built-in Privacy & Sensitive Data Masking:**  
    Automatic masking of `Authorization: Bearer ****`, `Cookie`, `X-Api-Key`, `X-Callback-Token`, and `X-Gitlab-Token` in both the Terminal TUI and Web Studio (with an interactive 1-click `[👁️ Reveal]` toggle for safe screen sharing and live streaming).
 9. **📋 Developer Ergonomics & Full Observability:**  
@@ -68,27 +68,59 @@ flowchart LR
 10. **🪟 Dual-Mode Studio (Terminal TUI + Embedded Web UI):**  
     - **Terminal TUI (Default):** Interactive split-pane terminal UI built with Bubbletea. Fast, responsive, keyboard-driven navigation (`Tab` toggle, `g` types, `x` DLQ, `↑`/`↓`, `PgUp`/`PgDn`, `/` filter, `Space` pause, `r` replay, `y` copy cURL, `q` quit).
     - **Web Studio (`--web` flag):** Zero-npm, embedded dashboard at `http://localhost:4040` (auto port fallback `:4040` $\rightarrow$ `:4041`..`:4060`) featuring:
-      - **Type Synthesizer:** View and 1-click copy Go Structs, TypeScript interfaces, or Zod schemas.
+      - **Type Synthesizer:** View and 1-click copy Go Structs, TypeScript interfaces, Zod schemas, Python Pydantic models, or Rust Serde structs.
       - **Dead Letter Queue (DLQ):** Filter failed webhooks and trigger rate-limited bulk replays.
       - **Custom Webhook Composer:** Scratchpad to build, sign, and dispatch custom webhooks from scratch.
-      - **Session Export:** Download captured webhooks in 1 click as JSON or Postman Collection v2.1 (or via CLI `--export events.json`).
+      - **Session Export:** Download captured webhooks in 1 click as JSON, Postman Collection v2.1, or W3C HTTP Archive (HAR 1.2) for Chrome DevTools / Charles Proxy (or via CLI `--export events.har`).
       - **Response Diffing:** Visual side-by-side comparison between original and replayed responses.
 11. **🛡️ Production Hardening & Ingress Protection:**  
     - **Healthcheck Endpoint (`GET /healthz`):** Built-in Docker/Kubernetes readiness and uptime monitor probe.
-    - **Anti-DDoS Ingress Rate Limiting:** Token-bucket rate limiter per tunnel subdomain protecting local developer machines from flood attacks.
+    - **Anti-DDoS Ingress Rate Limiting:** Token-bucket rate limiter per tunnel subdomain protecting local developer machines from flood attacks (configurable via `--rate-limit` and `--rate-burst`).
     - **Memory Guard:** Strict 10MB payload and response size limits preventing Out-Of-Memory (OOM) poison pills.
 12. **🧪 Automated CI/CD Compliance Runner (`verify` Command):**  
     Run `audienceshift verify` in GitHub Actions or locally to audit whether your webhook handlers properly enforce cryptographic signature validation, reject forged headers, block expired replay timestamps, and handle duplicate deliveries idempotently.
 13. **🎲 Universal Webhook Preset Catalog & Chaos Simulator:**  
-    Send realistic simulated webhook payloads from 9+ major platforms without live third-party developer accounts, plus custom user-defined presets via `.audienceshift.yaml` and the `--duplicate` flag to stress-test idempotency.
+    Send realistic simulated webhook payloads from 12+ major platforms (including LemonSqueezy, Paddle, and Razorpay) without live third-party developer accounts, plus custom user-defined presets via `.audienceshift.yaml` and the `--duplicate` flag to stress-test idempotency.
+14. **⚡ Network Ergonomics & Shell Autocompletion:**  
+    - **Local HTTPS Bypass (`--insecure`):** Connect cleanly to local servers using self-signed mkcert or internal TLS certificates without `x509` authority errors.
+    - **Custom Forwarding Headers (`--header "Key: Value"`):** Inject authorization tokens or proxy routing headers on-the-fly.
+    - **Shell Auto-Completion:** Native tab completion for Bash, Zsh, Fish, and PowerShell (`audienceshift completion`).
 
 ---
 
-## 🚀 Quickstart
+## 🚀 Quickstart & Installation
 
-### 1. Build from Source
+### 1. Installation
+
+#### Via Homebrew (macOS & Linux)
+```bash
+brew tap pandusatrianura/tap
+brew install audienceshift
+```
+
+#### Via Docker (GitHub Container Registry)
+```bash
+docker pull ghcr.io/pandusatrianura/audienceshift:latest
+```
+
+#### Build from Source
 ```bash
 go build -o bin/audienceshift ./cmd/audienceshift
+```
+
+#### Shell Auto-Completion Setup
+```bash
+# Bash:
+source <(audienceshift completion bash)
+
+# Zsh:
+audienceshift completion zsh > "${fpath[1]}/_audienceshift"
+
+# Fish:
+audienceshift completion fish > ~/.config/fish/completions/audienceshift.fish
+
+# PowerShell:
+audienceshift completion powershell | Out-String | Invoke-Expression
 ```
 
 ### 2. Run Public Server (on your VPS)
@@ -114,6 +146,8 @@ ExecStart=/usr/local/bin/audienceshift server \
     -addr :443 \
     -domain tunnel.yourdomain.com \
     -token "YOUR_STRONG_SECRET_TOKEN" \
+    -rate-limit 100 \
+    -rate-burst 200 \
     -acme \
     -acme-email "admin@yourdomain.com" \
     -acme-cache "/var/lib/audienceshift/certs"
@@ -178,11 +212,20 @@ docker compose up -d
 # Expose local port 3000 through your VPS tunnel (auto-creates .audienceshift.db for history)
 audienceshift listen 3000 --server wss://tunnel.yourdomain.com/tunnel/connect
 
+# Local HTTPS backend with self-signed certificate (e.g. mkcert, ASP.NET, Vite HTTPS)
+audienceshift listen https://localhost:8443 --server wss://tunnel.yourdomain.com/tunnel/connect --insecure
+
+# Inject custom forwarding headers to local endpoint (repeatable flag)
+audienceshift listen 3000 --server wss://tunnel.yourdomain.com/tunnel/connect --header "Authorization: Bearer local_dev_secret" --header "X-Debug: 1"
+
 # Collaborative Multi-Client Fanout: Join the same tunnel as your teammates
 audienceshift listen 3000 --server wss://tunnel.yourdomain.com/tunnel/connect --id team-shared
 
 # Launch with embedded Web Studio on localhost:4040
 audienceshift listen 8000 --server wss://tunnel.yourdomain.com/tunnel/connect --web
+
+# Export session directly to W3C HAR 1.2 on exit (ready for Chrome DevTools / Charles Proxy)
+audienceshift listen 8000 --server wss://tunnel.yourdomain.com/tunnel/connect --export session.har
 
 # Ephemeral in-memory mode for CI/CD runs (no disk file created)
 audienceshift listen 8080 --server wss://tunnel.yourdomain.com/tunnel/connect --memory-only --headless
@@ -244,7 +287,13 @@ token: your-auth-token           # Optional auth token for VPS server
 id: my-project                   # Desired subdomain: https://my-project.tunnel.yourdomain.com
 
 # 2. Local Backend Target
-target: 3000                     # Port number or full URL (e.g. 3000, 8080, http://localhost:3000)
+target: 3000                     # Port number or full URL (e.g. 3000, 8080, https://localhost:8443)
+insecure: false                  # Set true to bypass TLS verification for self-signed certificates (e.g. mkcert)
+
+# Custom Forwarding Headers (injected into requests forwarded to local target)
+headers:
+  Authorization: "Bearer local_token_secret"
+  X-Forwarded-Proto: "https"
 
 # 3. Web Studio
 web: true                        # Automatically start embedded Web Studio dashboard
@@ -261,6 +310,9 @@ secrets:
   slack: my-slack-signing-secret
   xendit: xnd_test_token
   gitlab: gl_test_token
+  lemonsqueezy: ls_signing_secret
+  paddle: p_webhook_secret
+  razorpay: rzp_secret_key
 
 # 6. Custom Company Presets
 custom_presets:

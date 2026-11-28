@@ -53,4 +53,22 @@ func TestExportJSONAndPostman(t *testing.T) {
 	if !strings.Contains(string(postmanData), `{{base_url}}/webhooks/stripe`) {
 		t.Errorf("expected Postman parameterized base URL")
 	}
+
+	// 4. Test HAR Export
+	harData, err := inspector.ExportHAR(events)
+	if err != nil {
+		t.Fatalf("ExportHAR failed: %v", err)
+	}
+	if !strings.Contains(string(harData), `"version": "1.2"`) {
+		t.Errorf("expected HAR 1.2 version")
+	}
+	if !strings.Contains(string(harData), `"name": "AudienceShift"`) {
+		t.Errorf("expected AudienceShift creator")
+	}
+	if !strings.Contains(string(harData), `"url": "http://localhost/webhooks/stripe"`) {
+		t.Errorf("expected correct URL in HAR entry: %s", string(harData))
+	}
+	if !strings.Contains(string(harData), `"method": "POST"`) {
+		t.Errorf("expected POST method in HAR entry")
+	}
 }

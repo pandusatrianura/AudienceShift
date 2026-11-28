@@ -367,3 +367,87 @@ func TestTunnelMultiClientFanout(t *testing.T) {
 		t.Errorf("expected store 2 to capture 1 event, got %d", store2.Count())
 	}
 }
+
+func TestTunnelInsecureAndCustomHeaders(t *testing.T) {
+	// 1. Mock local application server running on HTTPS with self-signed certificate
+	receivedHeader := make(chan string, 1)
+	localTLSServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHeader <- r.Header.Get("X-Custom-Injected")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"tls":"verified"}`))
+	}))
+	defer localTLSServer.Close()
+
+	// 2. Tunnel Server
+	tunnelServer := tunnel.NewServer("tunnel.example.com", "token-123")
+	tsServer := httptest.NewServer(tunnelServer)
+	defer tsServer.Close()
+
+	// 3. Client configured with Insecure: true and Headers
+	store := inspector.NewMemoryStore(10)
+	bus := inspector.NewEventBus()
+	defer bus.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(tsServer.URL, "http") + tunnel.ConnectPath
+	client := tunnel.NewClient(tunnel.ClientOptions{
+		ServerURL:   wsURL,
+		TunnelID:    "tls-client",
+		AuthToken:   "token-123",
+		LocalTarget: localTLSServer.URL,
+		Store:       store,
+		Bus:         bus,
+		Insecure:    true,
+		Headers: map[string]string{
+			"X-Custom-Injected": "CustomValue123",
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go func() {
+		_ = client.Start(ctx)
+	}()
+	defer client.Stop()
+
+	time.Sleep(200 * time.Millisecond)
+
+	// Send request through tunnel
+	req, err := http.NewRequest("POST", tsServer.URL+"/test-secure", strings.NewReader(`{"hello":"secure"}`))
+	if err != nil {
+		t.Fatalf("failed to create req: %v", err)
+	}
+	req.Header.Set(tunnel.HeaderTunnelID, "tls-client")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK via self-signed HTTPS target, got %d", resp.StatusCode)
+	}
+
+	select {
+	case h := <-receivedHeader:
+		if h != "CustomValue123" {
+			t.Fatalf("expected injected header 'CustomValue123', got %q", h)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("timed out waiting for custom header assertion")
+	}
+}
+
+func TestServerConfigurableRateLimit(t *testing.T) {
+	srv := tunnel.NewServer("example.com", "")
+	srv.RateLimit = 1.0 // 1 req/sec
+	srv.RateBurst = 1.0 // burst of 1
+
+	if !srv.AllowRequest("sub-1") {
+		t.Fatal("expected first request to be allowed")
+	}
+	if srv.AllowRequest("sub-1") {
+		t.Fatal("expected second immediate request to be rejected by rate limiter")
+	}
+}

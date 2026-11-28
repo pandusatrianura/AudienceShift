@@ -309,6 +309,103 @@ var defaultPresets = []*Preset{
 		},
 		Body: `From=%2B12025550143&To=%2B12025550189&Body=Hello+from+AudienceShift&MessageSid=SM1234567890abcdef&AccountSid=AC1234567890abcdef`,
 	},
+
+	// ─── LEMONSQUEEZY ───────────────────────────────────────────────────────
+	{
+		ID:          "lemonsqueezy:order_created",
+		Provider:    "lemonsqueezy",
+		Name:        "LemonSqueezy: Order Created",
+		Description: "Fires when a customer completes a purchase on LemonSqueezy",
+		Headers: map[string][]string{
+			"Content-Type": {"application/json"},
+			"X-Signature":  {"sample_lemonsqueezy_signature_test"},
+		},
+		Body: `{
+  "meta": {
+    "event_name": "order_created",
+    "custom_data": {
+      "user_id": "usr_1002"
+    }
+  },
+  "data": {
+    "type": "orders",
+    "id": "1",
+    "attributes": {
+      "store_id": 11,
+      "customer_id": 1,
+      "identifier": "0fa9f1c7-c102-4d2a-89a1-778899aabbcc",
+      "order_number": 1,
+      "user_name": "John Doe",
+      "user_email": "john@example.com",
+      "currency": "USD",
+      "total": 2999,
+      "status": "paid",
+      "created_at": "2026-11-28T12:00:00.000000Z"
+    }
+  }
+}`,
+	},
+
+	// ─── PADDLE ─────────────────────────────────────────────────────────────
+	{
+		ID:          "paddle:subscription_created",
+		Provider:    "paddle",
+		Name:        "Paddle: Subscription Created",
+		Description: "Fires when a new customer subscription is successfully created",
+		Headers: map[string][]string{
+			"Content-Type":     {"application/json"},
+			"Paddle-Signature": {"ts=1700000000;h1=sample_paddle_signature_test"},
+		},
+		Body: `{
+  "event_id": "evt_01h8v1x4d2k9p3m7r5t8w2y6z1",
+  "event_type": "subscription.created",
+  "occurred_at": "2026-11-28T12:00:00.000000Z",
+  "data": {
+    "id": "sub_01h8v1x4d2k9p3m7r5t8w2y6z2",
+    "status": "active",
+    "customer_id": "ctm_01h8v1x4d2k9p3m7r5t8w2y6z3",
+    "address_id": "add_01h8v1x4d2k9p3m7r5t8w2y6z4",
+    "business_id": null,
+    "currency_code": "USD",
+    "created_at": "2026-11-28T12:00:00.000000Z",
+    "updated_at": "2026-11-28T12:00:00.000000Z"
+  }
+}`,
+	},
+
+	// ─── RAZORPAY ───────────────────────────────────────────────────────────
+	{
+		ID:          "razorpay:payment_captured",
+		Provider:    "razorpay",
+		Name:        "Razorpay: Payment Captured",
+		Description: "Fires when customer payment is successfully authorized and captured",
+		Headers: map[string][]string{
+			"Content-Type":         {"application/json"},
+			"X-Razorpay-Signature": {"sample_razorpay_signature_test"},
+		},
+		Body: `{
+  "entity": "event",
+  "account_id": "acc_BF000000000001",
+  "event": "payment.captured",
+  "contains": ["payment"],
+  "payload": {
+    "payment": {
+      "entity": {
+        "id": "pay_29Ae07wjhJStores",
+        "entity": "payment",
+        "amount": 50000,
+        "currency": "INR",
+        "status": "captured",
+        "method": "upi",
+        "order_id": "order_EKwxwAgItmmXdp",
+        "email": "customer@example.com",
+        "contact": "+919876543210"
+      }
+    }
+  },
+  "created_at": 1700000000
+}`,
+	},
 }
 
 // Catalog provides preset discovery and request creation.
@@ -437,6 +534,15 @@ func (c *Catalog) BuildRequest(presetID string, signingSecret string) (*inspecto
 			req.Headers["X-Signature-Ed25519"] = []string{signingSecret}
 		case "twilio":
 			req.Headers["X-Twilio-Signature"] = []string{signingSecret}
+		case "lemonsqueezy":
+			sig := inspector.GenerateLemonSqueezySignature(req.Body, signingSecret)
+			req.Headers["X-Signature"] = []string{sig}
+		case "paddle":
+			sig := inspector.GeneratePaddleSignature(req.Body, signingSecret, now)
+			req.Headers["Paddle-Signature"] = []string{sig}
+		case "razorpay":
+			sig := inspector.GenerateRazorpaySignature(req.Body, signingSecret)
+			req.Headers["X-Razorpay-Signature"] = []string{sig}
 		default:
 			_ = inspector.ResignWebhook(req, signingSecret)
 		}

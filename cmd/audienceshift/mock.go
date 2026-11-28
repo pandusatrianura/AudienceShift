@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"io"
@@ -40,6 +41,8 @@ func runMock(args []string) {
 	defaultHeadless := false
 	defaultDB := ".audienceshift.db"
 	defaultMemoryOnly := false
+	defaultInsecure := false
+	customHeaders := make(headerFlags)
 
 	if fileCfg != nil {
 		if fileCfg.Target != "" {
@@ -63,6 +66,14 @@ func runMock(args []string) {
 		if fileCfg.MemoryOnly {
 			defaultMemoryOnly = true
 		}
+		if fileCfg.Insecure {
+			defaultInsecure = true
+		}
+		if len(fileCfg.Headers) > 0 {
+			for k, v := range fileCfg.Headers {
+				customHeaders[k] = v
+			}
+		}
 	}
 
 	fs := flag.NewFlagSet("mock", flag.ExitOnError)
@@ -75,6 +86,8 @@ func runMock(args []string) {
 	exportPath := fs.String("export", "", "File path to export captured webhook events upon exit (e.g. events.json)")
 	dbPath := fs.String("db", defaultDB, "Path to persistent BoltDB database file (default: .audienceshift.db)")
 	memoryOnly := fs.Bool("memory-only", defaultMemoryOnly, "Disable persistent storage and use ephemeral in-memory buffer")
+	insecure := fs.Bool("insecure", defaultInsecure, "Skip TLS certificate verification for local HTTPS targets (e.g. self-signed dev certificates)")
+	fs.Var(customHeaders, "header", "Custom HTTP header to inject into forwarded requests (repeatable, e.g. --header 'X-Key: val')")
 
 	_ = fs.Parse(args)
 
@@ -154,8 +167,14 @@ func runMock(args []string) {
 		}
 	}
 
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: *insecure,
+		},
+	}
 	httpClient := &http.Client{
-		Timeout: 30 * time.Second,
+		Transport: tr,
+		Timeout:   30 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -234,6 +253,10 @@ func runMock(args []string) {
 				for _, v := range vv {
 					targetReq.Header.Add(k, v)
 				}
+			}
+			// Inject custom forwarding headers if configured
+			for k, v := range customHeaders {
+				targetReq.Header.Set(k, v)
 			}
 			targetReq.Header.Set("X-AudienceShift-Mock", "true")
 			targetReq.Host = targetReq.URL.Host
@@ -315,7 +338,12 @@ func runMock(args []string) {
 		if *exportPath != "" && store != nil {
 			evts, err := store.List(10000)
 			if err == nil && len(evts) > 0 {
-				data, err := inspector.ExportJSON(evts, false)
+				var data []byte
+				if strings.HasSuffix(*exportPath, ".har") {
+					data, err = inspector.ExportHAR(evts)
+				} else {
+					data, err = inspector.ExportJSON(evts, false)
+				}
 				if err == nil {
 					_ = os.WriteFile(*exportPath, data, 0644)
 					fmt.Printf("\n💾 Exported %d webhook events to %s\n", len(evts), *exportPath)
@@ -335,7 +363,12 @@ func runMock(args []string) {
 		if *exportPath != "" && store != nil {
 			evts, err := store.List(10000)
 			if err == nil && len(evts) > 0 {
-				data, err := inspector.ExportJSON(evts, false)
+				var data []byte
+				if strings.HasSuffix(*exportPath, ".har") {
+					data, err = inspector.ExportHAR(evts)
+				} else {
+					data, err = inspector.ExportJSON(evts, false)
+				}
 				if err == nil {
 					_ = os.WriteFile(*exportPath, data, 0644)
 					fmt.Printf("\n💾 Exported %d webhook events to %s\n", len(evts), *exportPath)

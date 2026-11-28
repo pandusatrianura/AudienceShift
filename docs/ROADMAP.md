@@ -1,73 +1,66 @@
-# 🗺️ PocketQueue Milestone Roadmap
+# 🗺️ AudienceShift Milestone Roadmap
 
-This roadmap outlines the evolution of PocketQueue while adhering strictly to the **10x Simpler & Lighter** constitution (< 15 MB binary, < 25 MB RAM idle, zero CGo).
+This roadmap outlines the evolution of AudienceShift while adhering strictly to the sovereign developer tool principles: **Pure Go, zero external runtime dependencies, zero CGo, zero NPM, single static binary (< 25 MB)**.
 
 ---
 
 ## 🎯 Completed Milestones
 
-### Milestone 1: Core Dual-Protocol Broker & TUI Studio ✅
-- Single-binary pure Go architecture (`CGO_ENABLED=0`).
-- Kafka Wire Protocol (`:9092`): ApiVersions, Metadata, Produce, Fetch.
-- Redis Streams RESP (`:6379`): XADD, XREAD, XRANGE, XLEN.
-- Pluggable Storage: In-Memory ring buffer & Write-Ahead Log (WAL).
-- Charm Bubbletea TUI: Live stream viewport, JSON payload inspector, in-terminal DLQ Replay Studio (`r`/`e`).
+### Milestone 1: Core Reverse Tunnel & Dual-Studio Architecture ✅
+- **Single Static Binary Architecture:** Pure Go (`CGO_ENABLED=0`), zero Node.js/NPM dependencies, embedded assets via `embed.FS`.
+- **Bidirectional Multiplexing:** WebSocket transport upgraded to `hashicorp/yamux` for concurrent stream multiplexing over a single TCP/TLS connection.
+- **Terminal TUI Studio:** Interactive keyboard-driven split-pane terminal interface built with Charm Bubbletea & Lipgloss (`↑`/`↓`, `Space` pause, `r` replay, `y` copy cURL, `c` clear).
+- **Embedded Web Studio (`:4040`):** Zero-NPM visual dashboard with Server-Sent Events (SSE) live stream, automatic port fallback (`:4040` $\rightarrow$ `:4041`..`:4060`), point-and-click mutation & replay, and sensitive data masking.
+- **Offline Mock Receiver (`audienceshift mock`):** Standalone local webhook receiver with loopback detection, enabling 100% offline development without internet or VPS.
+- **Preset Catalog & Chaos Simulator (`audienceshift trigger`):** Universal webhook catalog covering 9 major platforms (Stripe, Midtrans, GitHub, Slack, Shopify, Xendit, GitLab, Discord, Twilio) with concurrent duplicate firing for idempotency testing.
 
-### Milestone 2: Protocol Hardening & Resource Safeguards ✅
-- **Pass 1: Resiliency & Protocol Foundations**
-  - TCP framing length validation & OOM protection (16 MB cap).
-  - Dynamic partition auto-expansion and non-negative partition guards.
-  - Kafka consumer group protocol handshake stubs (`JoinGroup`, `SyncGroup`, `Heartbeat`, `LeaveGroup`).
-  - Redis Streams `XREAD BLOCK` timeout (`*-1\r\n`) and non-blocking event-driven wakeups.
-  - Bounded ring-buffer eviction clamping and corrupt trailing WAL frame auto-recovery.
-  - TUI terminal resize protection (<40x10) and binary payload hex inspector.
-- **Pass 2: Lifecycle & Resource Boundaries**
-  - Kafka `acks = 0` fire-and-forget TCP socket preservation.
-  - Cross-platform port collision fail-fast with guidance banner (`ErrPortInUse`).
-  - Graceful `SIGINT`/`SIGTERM` OS signal shutdown with WAL `file.Sync()`.
-  - Dynamic partition allocation cap (`MaxPartitionsPerTopic = 16`).
-  - WAL file size cap safeguard (`100 MB` per partition).
-  - Redis `QUIT` connection teardown and TUI ingress burst throttling ($\le 30$ FPS).
-- **Architecture Doctrine**
-  - Codified the **3-Tier Pre-Implementation Triage Framework** in `docs/architecture/triage-framework.md`.
+### Milestone 2: Production Hardening & Security Defensibility ✅
+- **Automated TLS & Reverse Proxy Protection:** Automated Let's Encrypt ACME HTTP-01 challenge responder on port 80 with automatic HTTP-to-HTTPS redirect, plus custom certificate flags (`--cert` and `--key`).
+- **Subdomain Hijacking Defense:** Cryptographically random session bearer tokens verifying tunnel ownership on the relay server (`409 Conflict` on unauthorized takeover).
+- **Per-Tunnel Ingress Rate Limiting:** Thread-safe Token Bucket rate limiter per subdomain mitigating flood attacks (`429 Too Many Requests`) before reaching local developer machines.
+- **Double Memory Guard (Anti-Poison Pill):** 10 MB request body clamping on ingress (`http.MaxBytesReader`) and 10 MB response memory guard (`io.LimitReader`) on egress.
+- **ANSI Terminal Sanitization:** Automatic stripping of ANSI escape sequences (`\x1b[...]`) and control characters in TUI to prevent terminal injection exploits.
+- **Observability Probes:** Standardized `GET /healthz` and `GET /status` endpoints on relay server for Docker healthchecks, Kubernetes probes, and uptime monitors.
+- **CI/CD Compliance Runner (`audienceshift verify`):** Automated security verification suite auditing webhook handlers for valid HMAC signatures, forged header rejection, expired timestamps, and idempotency.
 
-### Milestone 3: Real-World Client SDK Compatibility Matrix (Go Ecosystem)
-*Objective: Guarantee out-of-the-box drop-in compatibility with official production client libraries.*
-- **Official Go Kafka Client (`github.com/IBM/sarama`)**:
-  - `sarama.NewSyncProducer`: Verified message production, topic creation, partition routing, and monotonic base offsets.
-  - `sarama.NewConsumer`: Verified partition subscription, API version negotiation, watermark resolution, and FIFO consumption.
-  - `sarama.NewConsumerGroup`: Verified high-level consumer group rebalance flow (`FindCoordinator`, `JoinGroup`, `SyncGroup`, `Heartbeat`, `OffsetFetch`, `OffsetCommit`).
-- **Official Go Redis Client (`github.com/redis/go-redis/v9`)**:
-  - `rdb.Ping()`: Verified connection handshake and `HELLO` RESP protocol negotiation.
-  - `rdb.XAdd()` & `rdb.XLen()` & `rdb.XRange()`: Verified standard Redis Streams ingestion, stream length query, and ID range retrieval.
-  - `rdb.XRead()` with `Block`: Verified blocking read timeouts (`redis.Nil`) and event-driven live pub/sub wakeups.
-- **Zero Binary Bloat Guarantee**:
-  - All SDK dependencies are strictly test-scoped in `test/compatibility/` — binary size remains **5.02 MB** (budget < 15.0 MB).
+### Milestone 3: Sovereign Webhook Platform 2.0 ✅
+- **Embedded ACID Persistence (`.audienceshift.db`):** Zero-CGo embedded B-tree storage (`bbolt`) persisting events across restarts with atomic sequence indexing and circular capacity eviction (`--memory-only` opt-out).
+- **Dead Letter Queue (DLQ) & Paced Replay:** Automatic indexing of failed deliveries (HTTP 5xx or network drops) into a dedicated DLQ bucket, paired with a rate-paced bulk resend engine protecting downstream backends.
+- **1-Click Type & Schema Synthesizer:** Pure-Go JSON schema inference generating idiomatic Go structs (with `json:"..."` tags), TypeScript interfaces (`.d.ts`), and runtime Zod schemas (`z.object({...})`) via hotkey `g` in TUI and Web Studio tab.
+- **Collaborative Multi-Client Fanout:** Multi-subscriber relay connections allowing an entire team or staging pipeline to join a single shared tunnel (`--id team-shared`) with non-blocking concurrent event multicast.
+- **Dual-Pane TUI Navigation:** Hotkey `Tab` toggles between `[Request]` and `[Response]` inspection panels with vertical scrolling (`PgUp`/`PgDn`) and live filtering (`/`).
+- **Session Export:** 1-click export of webhook traces to JSON and Postman Collection v2.1.
 
 ---
 
-## 🚀 Upcoming Milestones
+## 🚀 Active & Upcoming Milestones
 
-### Milestone 3b: Multi-Language Client SDK Compatibility Test Matrix
-*Objective: Expand client verification matrix across additional language runtimes.*
-- **Python Ecosystem**:
-  - `redis-py` (Python Redis Streams client)
-  - `kafka-python` / `confluent-kafka`
-- **Node.js / TypeScript Ecosystem**:
-  - `ioredis` (Standard Node Redis client)
-  - `kafkajs` (Popular Node Kafka library)
+### Milestone 4: v2.1 Perfection & Strategic Enhancements (Active)
+*Objective: Maximize developer ergonomics, network flexibility, vendor ecosystem reach, and zero-friction installation.*
+- **Network Ergonomics:**
+  - Local target `--insecure` flag to support self-signed local HTTPS backends (`https://localhost:8443`).
+  - Custom forwarding header injection (`--header "Key: Value"`).
+  - Server CLI flags for dynamic token bucket rate limiting (`--rate-limit` and `--rate-burst`).
+- **Vendor Ecosystem Expansion:**
+  - Cryptographic signature generation, verification, and auto-resigning for **LemonSqueezy**, **Paddle**, and **Razorpay**.
+  - New catalog presets for all three platforms.
+- **Multi-Language Synthesizer & Observability:**
+  - Pure-Go AST generators for **Python Pydantic v2** (`BaseModel`) and **Rust Serde** (`#[derive(Serialize, Deserialize)] pub struct`).
+  - W3C HTTP Archive (HAR 1.2) export engine for 1-click import into Chrome DevTools and Charles Proxy.
+- **CLI Tooling & Distribution:**
+  - Subcommand `audienceshift completion [bash|zsh|fish|powershell]` with zero runtime dependencies.
+  - Homebrew formula and Scoop package manifests.
+  - Multi-arch Docker publish GitHub Actions workflow for `ghcr.io/pandusatrianura/audienceshift`.
 
-### Milestone 4: Multi-Arch Binary Packaging & Distribution
-*Objective: Instant zero-install usage for developers across macOS, Linux, and Windows.*
-- GitHub Releases automated workflow via GoReleaser.
-- Stripped binaries for `darwin/arm64` (Apple Silicon), `darwin/amd64`, `linux/amd64`, `linux/arm64`, and `windows/amd64`.
-- Homebrew formula (`brew install pocketqueue`) and Scoop manifest for Windows.
+### Milestone 5: Distributed Horizons
+*Objective: Enterprise-grade horizontal scalability across global regions.*
+- Multi-node relay coordination via lightweight message broker (NATS JetStream / Redis PubSub).
+- ACME DNS-01 challenge automation for dynamic wildcard TLS (`*.tunnel.domain.com`) without manual certificate uploads.
 
 ---
 
 ## 🛡️ Boundary Invariants (Always Enforced)
-1. **Binary Size Ceiling**: `< 15.0 MB` (Current: `5.02 MB`).
-2. **Idle Memory Ceiling**: `< 25.0 MB` (Current: `7.75 MB`).
-3. **Cold Boot Ceiling**: `< 20.0 ms` (Current: `1.67 ms`).
-4. **Zero External Runtime Dependencies**: Pure Go, zero CGo, zero JVM, zero Docker required for operation.
-
+1. **Binary Size Ceiling**: `< 25.0 MB` (stripped Go binary).
+2. **Memory Ceiling**: Minimal footprint (< 30 MB idle).
+3. **Zero External Runtime Dependencies**: Pure Go, zero CGo, zero Node.js/NPM, zero external database servers required.
+4. **Defensibility**: Rugged Software Constitution enforced across all protocol boundaries.

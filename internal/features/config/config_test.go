@@ -117,3 +117,33 @@ custom_presets:
 		t.Errorf("unexpected preset Path: %s", p.Path)
 	}
 }
+
+func TestConfigLoadInsecureAndHeaders(t *testing.T) {
+	tmpDir := t.TempDir()
+	configPath := filepath.Join(tmpDir, ".audienceshift.yaml")
+
+	content := `
+insecure: true
+headers:
+  X-Environment: staging
+  X-Service-Name: auth-service
+`
+	if err := os.WriteFile(configPath, []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write temp config: %v", err)
+	}
+
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		t.Fatalf("failed to load config file: %v", err)
+	}
+
+	if !cfg.Insecure {
+		t.Errorf("expected Insecure to be true")
+	}
+	if cfg.Headers["X-Environment"] != "staging" {
+		t.Errorf("expected X-Environment to be staging, got %q", cfg.Headers["X-Environment"])
+	}
+	if cfg.Headers["X-Service-Name"] != "auth-service" {
+		t.Errorf("expected X-Service-Name to be auth-service, got %q", cfg.Headers["X-Service-Name"])
+	}
+}

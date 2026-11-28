@@ -6,9 +6,9 @@ import (
 )
 
 var (
-	Version   = "v0.1.0"
+	Version   = "v2.1.0"
 	GitCommit = "dev"
-	BuildDate = "2026-11-10"
+	BuildDate = "2026-11-28"
 )
 
 func printVersion() {

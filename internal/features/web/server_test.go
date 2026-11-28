@@ -214,6 +214,29 @@ func TestWebServerExportAndComposer(t *testing.T) {
 		t.Fatalf("expected valid Postman collection schema")
 	}
 
+	// 2b. Test HAR Export (query format and dedicated endpoint)
+	resp, err = http.Get(ts.URL + "/api/events/export?format=har")
+	if err != nil {
+		t.Fatalf("failed to export har: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK for HAR export, got %d", resp.StatusCode)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), `"version": "1.2"`) || !strings.Contains(string(body), "AudienceShift") {
+		t.Fatalf("expected valid HAR 1.2 payload, got: %s", string(body))
+	}
+
+	resp, err = http.Get(ts.URL + "/api/events/export/har")
+	if err != nil {
+		t.Fatalf("failed to export har via dedicated route: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK for dedicated HAR route, got %d", resp.StatusCode)
+	}
+
 	// 3. Test Composer Dispatch
 	composerPayload := map[string]interface{}{
 		"method": "POST",

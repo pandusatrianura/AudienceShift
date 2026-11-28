@@ -67,6 +67,34 @@ func TestSynthesize_StripeWebhook(t *testing.T) {
 	if !strings.Contains(res.Zod, "created_at: z.string().datetime().optional()") {
 		t.Errorf("missing datetime validator in Zod: %s", res.Zod)
 	}
+
+	// 4. Check Python Pydantic generation
+	if !strings.Contains(res.Python, "from pydantic import BaseModel") {
+		t.Errorf("missing pydantic import in Python: %s", res.Python)
+	}
+	if !strings.Contains(res.Python, "class StripeEvent(BaseModel):") {
+		t.Errorf("missing StripeEvent BaseModel class in Python: %s", res.Python)
+	}
+	if !strings.Contains(res.Python, "from datetime import datetime") {
+		t.Errorf("missing datetime import in Python: %s", res.Python)
+	}
+	if !strings.Contains(res.Python, "customer_id: Optional[str]") {
+		t.Errorf("expected customer_id field in Python: %s", res.Python)
+	}
+
+	// 5. Check Rust Serde generation
+	if !strings.Contains(res.Rust, "use serde::{Deserialize, Serialize};") {
+		t.Errorf("missing serde import in Rust: %s", res.Rust)
+	}
+	if !strings.Contains(res.Rust, "pub struct StripeEvent {") {
+		t.Errorf("missing StripeEvent struct in Rust: %s", res.Rust)
+	}
+	if !strings.Contains(res.Rust, "#[serde(rename = \"customer_id\")]") {
+		t.Errorf("missing serde rename attribute in Rust: %s", res.Rust)
+	}
+	if !strings.Contains(res.Rust, "pub customer_id: Option<String>") {
+		t.Errorf("missing customer_id Option in Rust: %s", res.Rust)
+	}
 }
 
 func TestSynthesize_InvalidJSON(t *testing.T) {

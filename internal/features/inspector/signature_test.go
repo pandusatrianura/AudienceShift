@@ -128,4 +128,122 @@ func TestResignWebhook(t *testing.T) {
 	if !inspector.VerifyGitHubSignature(ghReq.Body, newGHSig, ghSecret) {
 		t.Fatalf("re-signed GitHub signature could not be verified")
 	}
+
+	// LemonSqueezy resigning
+	lsReq := &inspector.HTTPRequest{
+		Headers: map[string][]string{
+			"X-Signature": {"old_ls_sig"},
+		},
+		Body: []byte(`{"event_name":"order_created","data":{"id":"101"}}`),
+	}
+	lsSecret := "ls_secret_test"
+	if err := inspector.ResignWebhook(lsReq, lsSecret); err != nil {
+		t.Fatalf("ResignWebhook LemonSqueezy failed: %v", err)
+	}
+	newLSSig := lsReq.Header("X-Signature")
+	if !inspector.VerifyLemonSqueezySignature(lsReq.Body, newLSSig, lsSecret) {
+		t.Fatalf("re-signed LemonSqueezy signature could not be verified")
+	}
+
+	// Paddle resigning
+	paddleReq := &inspector.HTTPRequest{
+		Headers: map[string][]string{
+			"Paddle-Signature": {"ts=100;h1=old"},
+		},
+		Body: []byte(`{"event_type":"subscription.created"}`),
+	}
+	paddleSecret := "paddle_secret_test"
+	if err := inspector.ResignWebhook(paddleReq, paddleSecret); err != nil {
+		t.Fatalf("ResignWebhook Paddle failed: %v", err)
+	}
+	newPaddleSig := paddleReq.Header("Paddle-Signature")
+	if !inspector.VerifyPaddleSignature(paddleReq.Body, newPaddleSig, paddleSecret, 1*time.Minute) {
+		t.Fatalf("re-signed Paddle signature could not be verified")
+	}
+
+	// Razorpay resigning
+	rzpReq := &inspector.HTTPRequest{
+		Headers: map[string][]string{
+			"X-Razorpay-Signature": {"old_rzp_sig"},
+		},
+		Body: []byte(`{"event":"payment.captured"}`),
+	}
+	rzpSecret := "rzp_secret_test"
+	if err := inspector.ResignWebhook(rzpReq, rzpSecret); err != nil {
+		t.Fatalf("ResignWebhook Razorpay failed: %v", err)
+	}
+	newRZPSig := rzpReq.Header("X-Razorpay-Signature")
+	if !inspector.VerifyRazorpaySignature(rzpReq.Body, newRZPSig, rzpSecret) {
+		t.Fatalf("re-signed Razorpay signature could not be verified")
+	}
+}
+
+func TestLemonSqueezySignature(t *testing.T) {
+	payload := []byte(`{"event_name":"order_created","data":{"id":"1"}}`)
+	secret := "test_lemon_secret"
+
+	sig := inspector.GenerateLemonSqueezySignature(payload, secret)
+
+	if !inspector.VerifyLemonSqueezySignature(payload, sig, secret) {
+		t.Errorf("LemonSqueezy signature verification failed")
+	}
+
+	// Tampered payload
+	tampered := []byte(`{"event_name":"order_created","data":{"id":"2"}}`)
+	if inspector.VerifyLemonSqueezySignature(tampered, sig, secret) {
+		t.Errorf("expected tampered LemonSqueezy payload to fail verification")
+	}
+
+	// Wrong secret
+	if inspector.VerifyLemonSqueezySignature(payload, sig, "wrong_secret") {
+		t.Errorf("expected wrong secret to fail verification")
+	}
+}
+
+func TestPaddleSignature(t *testing.T) {
+	payload := []byte(`{"event_type":"subscription.created"}`)
+	secret := "test_paddle_secret"
+	now := time.Now()
+
+	sig := inspector.GeneratePaddleSignature(payload, secret, now)
+
+	// Valid with 5 minutes tolerance
+	if !inspector.VerifyPaddleSignature(payload, sig, secret, 5*time.Minute) {
+		t.Errorf("Paddle signature verification failed")
+	}
+
+	// Tampered payload
+	tampered := []byte(`{"event_type":"subscription.deleted"}`)
+	if inspector.VerifyPaddleSignature(tampered, sig, secret, 5*time.Minute) {
+		t.Errorf("expected tampered Paddle payload to fail verification")
+	}
+
+	// Expired tolerance
+	oldTime := now.Add(-10 * time.Minute)
+	oldSig := inspector.GeneratePaddleSignature(payload, secret, oldTime)
+	if inspector.VerifyPaddleSignature(payload, oldSig, secret, 1*time.Minute) {
+		t.Errorf("expected expired Paddle signature to fail tolerance check")
+	}
+}
+
+func TestRazorpaySignature(t *testing.T) {
+	payload := []byte(`{"event":"payment.captured","amount":5000}`)
+	secret := "test_razorpay_secret"
+
+	sig := inspector.GenerateRazorpaySignature(payload, secret)
+
+	if !inspector.VerifyRazorpaySignature(payload, sig, secret) {
+		t.Errorf("Razorpay signature verification failed")
+	}
+
+	// Tampered payload
+	tampered := []byte(`{"event":"payment.captured","amount":9999}`)
+	if inspector.VerifyRazorpaySignature(tampered, sig, secret) {
+		t.Errorf("expected tampered Razorpay payload to fail verification")
+	}
+
+	// Wrong secret
+	if inspector.VerifyRazorpaySignature(payload, sig, "wrong_secret") {
+		t.Errorf("expected wrong secret to fail verification")
+	}
 }

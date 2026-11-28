@@ -3,7 +3,9 @@ package inspector
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
+	"time"
 )
 
 // PostmanCollectionV2 represents the schema for Postman Collection v2.1.0.
@@ -122,4 +124,202 @@ func ExportPostman(events []*WebhookEvent, collectionName string) ([]byte, error
 	}
 
 	return json.MarshalIndent(col, "", "  ")
+}
+
+// HARRoot represents the root of a W3C HTTP Archive 1.2 log.
+type HARRoot struct {
+	Log HARLog `json:"log"`
+}
+
+type HARLog struct {
+	Version string     `json:"version"`
+	Creator HARCreator `json:"creator"`
+	Entries []HAREntry `json:"entries"`
+}
+
+type HARCreator struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+type HAREntry struct {
+	StartedDateTime string      `json:"startedDateTime"`
+	Time            float64     `json:"time"`
+	Request         HARRequest  `json:"request"`
+	Response        HARResponse `json:"response"`
+	Cache           struct{}    `json:"cache"`
+	Timings         HARTimings  `json:"timings"`
+}
+
+type HARNameValuePair struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type HARPostData struct {
+	MimeType string `json:"mimeType"`
+	Text     string `json:"text"`
+}
+
+type HARRequest struct {
+	Method      string             `json:"method"`
+	URL         string             `json:"url"`
+	HTTPVersion string             `json:"httpVersion"`
+	Cookies     []struct{}         `json:"cookies"`
+	Headers     []HARNameValuePair `json:"headers"`
+	QueryString []HARNameValuePair `json:"queryString"`
+	PostData    *HARPostData       `json:"postData,omitempty"`
+	HeadersSize int                `json:"headersSize"`
+	BodySize    int                `json:"bodySize"`
+}
+
+type HARContent struct {
+	Size     int    `json:"size"`
+	MimeType string `json:"mimeType"`
+	Text     string `json:"text,omitempty"`
+}
+
+type HARResponse struct {
+	Status      int                `json:"status"`
+	StatusText  string             `json:"statusText"`
+	HTTPVersion string             `json:"httpVersion"`
+	Cookies     []struct{}         `json:"cookies"`
+	Headers     []HARNameValuePair `json:"headers"`
+	Content     HARContent         `json:"content"`
+	RedirectURL string             `json:"redirectURL"`
+	HeadersSize int                `json:"headersSize"`
+	BodySize    int                `json:"bodySize"`
+}
+
+type HARTimings struct {
+	Send    float64 `json:"send"`
+	Wait    float64 `json:"wait"`
+	Receive float64 `json:"receive"`
+}
+
+// ExportHAR converts recorded webhook events into W3C HTTP Archive (HAR 1.2) JSON format.
+func ExportHAR(events []*WebhookEvent) ([]byte, error) {
+	entries := make([]HAREntry, 0, len(events))
+	for _, e := range events {
+		var reqHeaders []HARNameValuePair
+		masked := e.Request.MaskedHeaders()
+		for k, vv := range masked {
+			for _, v := range vv {
+				reqHeaders = append(reqHeaders, HARNameValuePair{Name: k, Value: v})
+			}
+		}
+
+		var queryList []HARNameValuePair
+		if e.Request.Query != "" {
+			parts := strings.Split(e.Request.Query, "&")
+			for _, p := range parts {
+				kv := strings.SplitN(p, "=", 2)
+				if len(kv) == 2 {
+					queryList = append(queryList, HARNameValuePair{Name: kv[0], Value: kv[1]})
+				} else if len(kv) == 1 && kv[0] != "" {
+					queryList = append(queryList, HARNameValuePair{Name: kv[0], Value: ""})
+				}
+			}
+		}
+
+		rawURL := "http://localhost" + e.Request.Path
+		if e.Request.Query != "" {
+			rawURL += "?" + e.Request.Query
+		}
+
+		var postData *HARPostData
+		if len(e.Request.Body) > 0 {
+			mime := "application/json"
+			if ct := e.Request.Headers["Content-Type"]; len(ct) > 0 {
+				mime = ct[0]
+			}
+			postData = &HARPostData{
+				MimeType: mime,
+				Text:     string(e.Request.Body),
+			}
+		}
+
+		var respHeaders []HARNameValuePair
+		for k, vv := range e.Response.Headers {
+			for _, v := range vv {
+				respHeaders = append(respHeaders, HARNameValuePair{Name: k, Value: v})
+			}
+		}
+
+		respMime := "application/json"
+		if ct := e.Response.Headers["Content-Type"]; len(ct) > 0 {
+			respMime = ct[0]
+		}
+
+		status := e.Response.StatusCode
+		statusText := "OK"
+		if status == 0 {
+			status = 200
+		} else {
+			statusText = http.StatusText(status)
+			if statusText == "" {
+				statusText = fmt.Sprintf("HTTP %d", status)
+			}
+		}
+
+		durationMs := float64(e.DurationMs)
+		if durationMs <= 0 {
+			durationMs = 1
+		}
+
+		started := e.Timestamp.Format(time.RFC3339Nano)
+		if e.Timestamp.IsZero() {
+			started = time.Now().UTC().Format(time.RFC3339Nano)
+		}
+
+		entry := HAREntry{
+			StartedDateTime: started,
+			Time:            durationMs,
+			Request: HARRequest{
+				Method:      e.Request.Method,
+				URL:         rawURL,
+				HTTPVersion: "HTTP/1.1",
+				Cookies:     []struct{}{},
+				Headers:     reqHeaders,
+				QueryString: queryList,
+				PostData:    postData,
+				HeadersSize: -1,
+				BodySize:    len(e.Request.Body),
+			},
+			Response: HARResponse{
+				Status:      status,
+				StatusText:  statusText,
+				HTTPVersion: "HTTP/1.1",
+				Cookies:     []struct{}{},
+				Headers:     respHeaders,
+				Content: HARContent{
+					Size:     len(e.Response.Body),
+					MimeType: respMime,
+					Text:     string(e.Response.Body),
+				},
+				RedirectURL: "",
+				HeadersSize: -1,
+				BodySize:    len(e.Response.Body),
+			},
+			Timings: HARTimings{
+				Send:    0,
+				Wait:    durationMs,
+				Receive: 0,
+			},
+		}
+		entries = append(entries, entry)
+	}
+
+	root := HARRoot{
+		Log: HARLog{
+			Version: "1.2",
+			Creator: HARCreator{
+				Name:    "AudienceShift",
+				Version: "2.1.0",
+			},
+			Entries: entries,
+		},
+	}
+
+	return json.MarshalIndent(root, "", "  ")
 }

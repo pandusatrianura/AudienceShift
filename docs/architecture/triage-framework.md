@@ -6,11 +6,12 @@
 
 ## 1. Context & Motivation
 
-PocketQueue is engineered to be **10x simpler and lighter** than industrial brokers (< 15 MB binary, < 25 MB RAM idle, zero runtime dependencies). Achieving this balance without sacrificing stability requires a disciplined engineering doctrine. 
+AudienceShift is engineered to be a **sovereign, rugged webhook platform and reverse tunnel** (< 25 MB single binary, pure Go, zero external databases, zero runtime dependencies). Achieving high reliability on local developer laptops while maintaining resilience against public internet attacks requires a disciplined engineering doctrine.
 
-When building developer tooling, jumping directly into implementation without mapping potential failure modes leads to two disastrous extremes:
-1. **Cowboy Coding (Reckless Speed):** Developers or AI agents rush into implementation. Everything seems fast for the first hour, but the subsequent days are spent debugging desynchronized socket streams, goroutine leaks, corrupted page caches, and edge-case race conditions.
-2. **Analysis Paralysis (Over-Engineering):** Engineers over-analyze every theoretical distributed systems failure (e.g., Paxos split-brain, multi-DC replication, enterprise SASL/SCRAM, 2-phase commit), ballooning binary size and complexity for a tool whose primary domain is the local laptop.
+When building reverse tunnels and webhook developer tools, jumping directly into implementation without mapping potential failure modes leads to two disastrous extremes:
+
+1. **Cowboy Coding (Reckless Speed):** Developers or AI agents rush into implementation. Everything seems fast for the first hour, but subsequent days are spent debugging desynchronized Yamux streams, goroutine leaks on dropped WebSockets, payload poison pills that crash local terminal UIs, and edge-case race conditions during replay loops.
+2. **Analysis Paralysis (Over-Engineering):** Engineers over-analyze theoretical hyperscale SaaS requirements (e.g., distributed Paxos consensus, multi-datacenter cross-region anycast routing, enterprise SAML/OAuth2 federations), ballooning binary size and complexity for a tool whose primary domain is sovereign self-hosting and local developer productivity.
 
 The **3-Tier Pre-Implementation Triage Framework** establishes a middle ground: a timeboxed, rigorous pre-flight gate that categorizes every potential issue *before a single line of production code is written*.
 
@@ -20,10 +21,11 @@ The **3-Tier Pre-Implementation Triage Framework** establishes a middle ground: 
 
 Modifying system contracts, network framing, or concurrency boundaries *after* writing code and unit tests costs **5x to 10x more time and effort** than identifying them during planning.
 
-### Real-World Case Study: Kafka `acks = 0` (Fire-and-Forget)
-- **The Issue:** Many telemetry producers, log forwarders, and benchmark tools send Kafka Produce requests with `acks = 0` (expecting zero TCP response bytes).
-- **The Rework Multiplier:** If we had implemented Produce assuming a response was always required, clients sending `acks = 0` would receive unsolicited TCP frames. This desynchronizes the client's internal correlation ID queue, causing cryptic client-side timeouts and hangs. Fixing this post-implementation would require refactoring the entire TCP connection loop and protocol handler.
-- **The Pre-Flight Fix:** By identifying this edge case in pre-implementation triage, we placed a clean guardrail (`if req.Acks == 0 { return nil, nil }`) and skipped writing response frames in `server.go` on day one—requiring zero rework and zero architectural debt.
+### Real-World Case Study: Stripe Webhook 5-Minute Replay Tolerance
+
+- **The Issue:** Stripe includes a Unix timestamp in the `Stripe-Signature` header (`t=1715000000,v1=...`). When developers replay a captured webhook hours or days later, standard Stripe SDK validation middleware immediately rejects the request because the timestamp exceeds the 5-minute tolerance window.
+- **The Rework Multiplier:** If replay was built naively as a raw byte-for-byte HTTP resend, replaying Stripe webhooks would constantly fail locally. Developers would have to disable verification middleware in their application code, creating security anti-patterns. Fixing this post-implementation would require redesigning the replay pipeline to inspect headers, decode timestamps, recalculate HMACs, and update bodies.
+- **The Pre-Flight Fix:** By identifying this edge case in pre-implementation triage, AudienceShift built smart signature auto-detection and HMAC recalculation into `inspector.ResignWebhook` from day one—requiring zero rework and delivering a seamless 1-key replay experience.
 
 ---
 
@@ -38,59 +40,65 @@ Before implementing any milestone, feature, or refactoring pass, all potential i
 │  🔴 MUST HANDLE NOW      │   🟡 DEFENSIVE DEFAULT      │ 🟢 EXPLICITLY │
 │       (Blockers)         │        (Edge Cases)         │    IGNORED    │
 ├──────────────────────────┼─────────────────────────────┼───────────────┤
-│ • Socket desync          │ • Bounded ring buffers      │ • Multi-node  │
-│ • Data corruption        │ • Dynamic partition caps    │ • SASL / TLS  │
-│ • OOM attack vectors     │ • WAL file size caps        │ • Distributed │
-│ • Port bind collisions   │ • TCP idle zombie cleanup   │   2PC trans.  │
-│ • Ungraceful termination │ • TUI ingress throttling    │ • Custom RDB  │
+│ • Subdomain hijacking    │ • Token bucket rate limit   │ • Multi-node  │
+│ • Stream deadlock/OOM    │ • 10MB body buffer clamping │   clustering  │
+│ • ANSI terminal inject   │ • Client reconnect backoff  │ • DNS-01 ACME │
+│ • HMAC replay tolerance  │ • Circular storage eviction │ • External DB │
+│ • Graceful shutdown      │ • Response memory guard     │ • Node.js/NPM │
 └──────────────────────────┴─────────────────────────────┴───────────────┘
 ```
 
 ### 🔴 Must Handle Now (Blockers)
-*Non-negotiable issues that, if ignored, corrupt system integrity, cause protocol desynchronization, or result in process crashes.*
+
+*Non-negotiable issues that, if ignored, corrupt system integrity, cause protocol desynchronization, allow security compromises, or crash developer terminals.*
+
 - **Action:** Must be designed and enforced with explicit guardrails and unit tests in the initial implementation.
-- **Examples in PocketQueue:**
-  - **TCP Framing & OOM Guardrail:** Capping incoming frames to 16 MB so malicious or corrupted length headers cannot allocate gigabytes of RAM.
-  - **Port Collision Fail-Fast:** Detecting `EADDRINUSE` / `WSAEADDRINUSE` at boot and exiting with clear human-friendly instructions instead of raw OS panics.
-  - **Graceful OS Signal Shutdown:** Intercepting `SIGINT` / `SIGTERM` and executing `file.Sync()` on WAL partition descriptors so OS page caches are flushed before process exit.
+- **Examples in AudienceShift:**
+  - **Subdomain Hijacking Prevention:** Verifying session ownership tokens before binding tunnel IDs on the relay server to prevent unauthorized tunnel usurpation (`409 Conflict`).
+  - **ANSI Sanitization:** Stripping ANSI escape codes (`\x1b[...]`) and non-printable control characters before rendering request/response payloads in Bubbletea TUI, eliminating terminal escape injection attacks.
+  - **Stream Deadlines & Slowloris Protection:** Enforcing 30-second read/write deadlines on multiplexed Yamux streams to prevent idle connections from exhausting server file descriptors.
+  - **Graceful OS Signal Shutdown:** Intercepting `SIGINT` / `SIGTERM` to cleanly terminate multiplexed sessions and close embedded BoltDB transactions without database corruption.
 
 ### 🟡 Defensive Default (Edge Cases)
+
 *Unlikely or abusive edge cases that can be safely neutralized with simple, bounded fallbacks without inventing complex architectures.*
+
 - **Action:** Apply conservative limits, clamp values, set timeouts, or return safe defaults (KISS). Do not create complex subsystems.
-- **Examples in PocketQueue:**
-  - **Dynamic Partition Allocation Cap:** Cap partitions to `MaxPartitionsPerTopic = 16` per topic to prevent rogue loops from exhausting OS file descriptors.
-  - **WAL File Size Safeguard:** Set a default 100 MB per partition cap (`DefaultMaxWALFileSize`) to prevent disk fill-up during accidental infinite benchmarks.
-  - **TUI Ingress Throttling:** Throttle UI table renders to $\le 30$ FPS (batching 25 items) when message ingress exceeds 10,000 msg/sec, eliminating UI CPU churn while preserving lossless storage.
-  - **Redis Idle Zombie Connection:** Detect `QUIT` or `io.EOF` and cleanly close connections, freeing socket goroutines.
+- **Examples in AudienceShift:**
+  - **Double Memory Guard (Anti-Poison Pill):** Enforce `http.MaxBytesReader(10MB)` on ingress and `io.LimitReader(10MB)` on egress to prevent rogue payloads or runaway local server responses from causing Out-Of-Memory (OOM) crashes.
+  - **Per-Tunnel Rate Limiter:** Apply token bucket rate limiting (default 60 req/s, 120 burst) per subdomain to return HTTP `429 Too Many Requests` during flood attacks.
+  - **Exponential Reconnection Backoff:** Client reconnection loop starts at 1 second and doubles up to 15 seconds max, preventing hammering the relay server during network dropouts.
+  - **Circular Capacity Eviction:** BoltDB and MemoryStore automatically evict oldest events when reaching capacity limits (e.g. 1,000 events), maintaining bounded disk and memory usage.
 
 ### 🟢 Explicitly Ignored (Out of Scope)
-*Features and complexities deliberately rejected to keep the binary `< 15 MB`, idle RAM `< 25 MB`, and codebase lightweight.*
-- **Action:** Explicitly document the exclusion. Refuse requests to implement them unless the core mission of PocketQueue changes.
-- **Exclusions in PocketQueue:**
-  - **No SASL / SCRAM / TLS:** PocketQueue is an embedded localhost tool. SSL handshakes and auth add binary weight and runtime overhead with zero value for local development.
-  - **No Distributed Clustering (Raft / KRaft):** Single binary, Broker ID `0`. No leader elections, no multi-node replication.
-  - **No 2-Phase Commit Kafka Transactions:** At-least-once / at-most-once semantics are sufficient for local testing.
-  - **No Separate Redis RDB / AOF Engine:** Redis Streams and Kafka share the exact same underlying unified storage engine (`MemoryEngine` or `WALEngine`).
+
+*Features and complexities deliberately rejected to keep the binary `< 25 MB`, zero-runtime-dependency, and developer-ergonomic.*
+
+- **Action:** Explicitly document the exclusion. Refuse requests to implement them unless the core mission of AudienceShift changes.
+- **Exclusions in AudienceShift:**
+  - **No External Database Servers:** Zero Postgres, MySQL, or Redis requirements. Storage is strictly embedded via pure-Go BoltDB.
+  - **No NPM / Webpack / Vite Toolchains:** Web Studio is embedded directly into the Go binary using `embed.FS` with zero Node.js dependencies.
+  - **No Complex Distributed Consensus (Raft/Paxos):** Relay servers operate as independent sovereign units. Single-node architecture satisfies 99.9% of team gateway use cases.
 
 ---
 
 ## 4. Developer Tooling Integrity Principles
 
 Developer tools operate under a higher bar of local environment etiquette:
-1. **Never Brick the Host:** A developer broker must never exhaust file descriptors, fill up disk drives unannounced, or pin CPU cores when idle.
-2. **Fail Fast with Guidance:** If port `9092` or `6379` is held by an existing Docker container, don't throw an unhandled panic. Suggest the exact command flag to fix it (`--port <alt>` or `--redis-port <alt>`).
-3. **Clean Termination:** When a developer presses `Ctrl+C`, every open file descriptor must be flushed (`file.Sync()`) and closed.
-4. **Instant Cold Boot:** Startup latency must remain under 20 ms (measured at ~2.1 ms) so test suites can start and stop the broker inside ephemeral unit test fixtures.
+
+1. **Never Brick the Host:** A developer tool must never leak goroutines, consume unbounded RAM, or exhaust file descriptors.
+2. **Fail Fast with Guidance:** If port `4040` is occupied, don't throw an unhandled crash—scan `:4041`..`:4060` automatically and inform the user.
+3. **Clean Termination:** When a developer presses `Ctrl+C` or `q`, all WebSocket connections, Yamux streams, and database locks must be cleanly released.
+4. **Offline Autonomy:** When disconnected from the internet, developers must still be able to capture, inspect, mutate, and replay webhooks locally using `mock` mode.
 
 ---
 
 ## 5. Pre-Implementation Quality Gate Checklist
 
-Every developer or AI agent contributing to PocketQueue must complete this checklist before generating code:
+Every developer or AI agent contributing to AudienceShift must complete this checklist before generating code:
 
-- [ ] **Step 1: Failure Mode Brainstorm** — List all potential protocol violations, OS resource boundaries, and client SDK idiosyncrasies.
+- [ ] **Step 1: Failure Mode Brainstorm** — List all potential protocol violations, OS resource boundaries, and vendor HMAC idiosyncrasies.
 - [ ] **Step 2: 3-Tier Categorization** — Assign each item to 🔴 Must Handle Now, 🟡 Defensive Default, or 🟢 Explicitly Ignored.
 - [ ] **Step 3: Sanity Check Against Budget** — Does any proposed solution introduce CGo, external network dependencies, or exceed memory/binary budgets?
-- [ ] **Step 4: Formal Plan Review** — Document the plan in `artifacts/superpowers/plan.md` with explicit TDD verification commands.
+- [ ] **Step 4: Formal Plan Review** — Document the plan in `docs/plan/` with explicit TDD verification commands.
 - [ ] **Step 5: User Alignment** — Obtain explicit approval before modifying source code.
-

@@ -25,10 +25,18 @@ func runServer(args []string) {
 	acmeEmail := fs.String("acme-email", "", "Contact email for Let's Encrypt registration and notifications")
 	acmeCache := fs.String("acme-cache", "./certs", "Directory path to cache issued TLS certificates")
 	acmeHosts := fs.String("acme-hosts", "", "Allowed hostnames for ACME certificates, comma-separated (default: domain)")
+	rateLimit := fs.Float64("rate-limit", 60.0, "Ingress rate limit in requests per second per tunnel subdomain (0 to disable)")
+	rateBurst := fs.Float64("rate-burst", 120.0, "Ingress rate burst capacity per tunnel subdomain")
 
 	_ = fs.Parse(args)
 
 	tunnelServer := tunnel.NewServer(*domain, *token)
+	if *rateLimit > 0 {
+		tunnelServer.RateLimit = *rateLimit
+	}
+	if *rateBurst > 0 {
+		tunnelServer.RateBurst = *rateBurst
+	}
 
 	fmt.Println("──────────────────────────────────────────────────────────")
 	fmt.Printf("🚀 AudienceShift Tunnel Relay Server running on %s\n", *addr)

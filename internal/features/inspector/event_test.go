@@ -72,6 +72,21 @@ func TestDetectProvider(t *testing.T) {
 			expected: "twilio",
 		},
 		{
+			name:     "LemonSqueezy webhook",
+			headers:  map[string][]string{"X-Signature": {"ls_sig_123"}},
+			expected: "lemonsqueezy",
+		},
+		{
+			name:     "Paddle webhook",
+			headers:  map[string][]string{"Paddle-Signature": {"ts=123;h1=abc"}},
+			expected: "paddle",
+		},
+		{
+			name:     "Razorpay webhook",
+			headers:  map[string][]string{"X-Razorpay-Signature": {"rzp_sig_123"}},
+			expected: "razorpay",
+		},
+		{
 			name:     "Generic webhook",
 			headers:  map[string][]string{"Content-Type": {"application/json"}},
 			expected: "generic",

@@ -3,7 +3,23 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 )
+
+// headerFlags supports repeatable --header "Key: Value" CLI flags.
+type headerFlags map[string]string
+
+func (h headerFlags) String() string {
+	return ""
+}
+
+func (h headerFlags) Set(val string) error {
+	parts := strings.SplitN(val, ":", 2)
+	if len(parts) == 2 {
+		h[strings.TrimSpace(parts[0])] = strings.TrimSpace(parts[1])
+	}
+	return nil
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -24,6 +40,8 @@ func main() {
 		runTrigger(os.Args[2:])
 	case "verify":
 		runVerify(os.Args[2:])
+	case "completion":
+		runCompletion(os.Args[2:])
 	case "version", "-v", "--version":
 		printVersion()
 	case "help", "-h", "--help":
@@ -42,13 +60,14 @@ Usage:
   audienceshift <command> [arguments]
 
 Commands:
-  server    Start the public tunnel relay server on your VPS
-  listen    Connect local service to tunnel and launch Webhook Studio
-  mock      Start offline standalone webhook receiver (no tunnel/VPS required)
-  trigger   Send simulated webhook from preset catalog to localhost
-  verify    Run automated webhook compliance & signature security test suite
-  version   Show version and build information
-  help      Show this help message
+  server     Start the public tunnel relay server on your VPS
+  listen     Connect local service to tunnel and launch Webhook Studio
+  mock       Start offline standalone webhook receiver (no tunnel/VPS required)
+  trigger    Send simulated webhook from preset catalog to localhost
+  verify     Run automated webhook compliance & signature security test suite
+  completion Generate shell autocompletion script (bash, zsh, fish, powershell)
+  version    Show version and build information
+  help       Show this help message
 
 Server Examples:
   audienceshift server --addr :8080 --domain tunnel.example.com

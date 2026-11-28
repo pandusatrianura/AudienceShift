@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,6 +27,8 @@ type ClientOptions struct {
 	LocalTarget string // e.g. "http://localhost:8080"
 	Store       inspector.EventStore
 	Bus         *inspector.EventBus
+	Insecure    bool              // Skip TLS certificate verification for local HTTPS targets
+	Headers     map[string]string // Custom headers to inject into forwarded requests
 }
 
 // Client establishes and maintains a multiplexed reverse tunnel session to the server.
@@ -49,10 +52,17 @@ func NewClient(opts ClientOptions) *Client {
 		opts.LocalTarget = "http://" + opts.LocalTarget
 	}
 
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: opts.Insecure,
+		},
+	}
+
 	return &Client{
 		opts: opts,
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Transport: tr,
+			Timeout:   30 * time.Second,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse // Don't auto-follow redirects for webhooks
 			},
@@ -209,6 +219,10 @@ func (c *Client) handleStream(ctx context.Context, stream *yamux.Stream) {
 
 	// Copy headers
 	proxyReq.Header = req.Header.Clone()
+	// Inject custom forwarding headers if configured
+	for k, v := range c.opts.Headers {
+		proxyReq.Header.Set(k, v)
+	}
 	// Set host to local destination
 	proxyReq.Host = proxyReq.URL.Host
 

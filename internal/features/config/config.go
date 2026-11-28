@@ -32,6 +32,8 @@ type Config struct {
 	Headless      bool                 `yaml:"headless"`
 	DBPath        string               `yaml:"db"`
 	MemoryOnly    bool                 `yaml:"memory_only"`
+	Insecure      bool                 `yaml:"insecure"`
+	Headers       map[string]string    `yaml:"headers"`
 	Secrets       map[string]string    `yaml:"secrets"`
 	CustomPresets []CustomPresetConfig `yaml:"custom_presets"`
 }
@@ -42,6 +44,7 @@ func DefaultConfig() *Config {
 		Server:        "ws://localhost:8080/tunnel/connect",
 		Target:        "http://localhost:8080",
 		WebAddr:       ":4040",
+		Headers:       make(map[string]string),
 		Secrets:       make(map[string]string),
 		CustomPresets: make([]CustomPresetConfig, 0),
 	}
@@ -80,6 +83,7 @@ func Load(path string) (*Config, error) {
 	scanner := bufio.NewScanner(f)
 	inSecretsBlock := false
 	inPresetsBlock := false
+	inHeadersBlock := false
 	var currentPreset *CustomPresetConfig
 
 	for scanner.Scan() {
@@ -89,6 +93,21 @@ func Load(path string) (*Config, error) {
 		}
 
 		rawLine := scanner.Text()
+
+		// Handle indentation for nested headers map
+		if inHeadersBlock {
+			if strings.HasPrefix(rawLine, " ") || strings.HasPrefix(rawLine, "\t") {
+				parts := strings.SplitN(line, ":", 2)
+				if len(parts) == 2 {
+					k := strings.TrimSpace(parts[0])
+					v := strings.Trim(strings.TrimSpace(parts[1]), `"'`)
+					cfg.Headers[k] = v
+				}
+				continue
+			} else {
+				inHeadersBlock = false
+			}
+		}
 
 		// Handle indentation for nested secrets map
 		if inSecretsBlock {
@@ -180,6 +199,11 @@ func Load(path string) (*Config, error) {
 		case "memory_only":
 			b, _ := strconv.ParseBool(val)
 			cfg.MemoryOnly = b
+		case "insecure":
+			b, _ := strconv.ParseBool(val)
+			cfg.Insecure = b
+		case "headers":
+			inHeadersBlock = true
 		case "secrets":
 			inSecretsBlock = true
 		case "custom_presets":

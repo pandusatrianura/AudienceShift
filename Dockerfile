@@ -15,9 +15,11 @@ RUN go mod download
 # Copy source code
 COPY . .
 
-# Build statically linked, stripped binary
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
-    -ldflags="-s -w -X main.version=0.1.0" \
+# Build statically linked, stripped binary across architectures
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build \
+    -ldflags="-s -w -X main.Version=v2.1.0" \
     -o /build/audienceshift ./cmd/audienceshift
 
 # ==============================================================================

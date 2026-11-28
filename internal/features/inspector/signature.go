@@ -156,6 +156,106 @@ func VerifyMidtransSignature(orderID, statusCode, grossAmount, serverKey, expect
 	return hmac.Equal([]byte(strings.ToLower(calculated)), []byte(strings.ToLower(expectedSig)))
 }
 
+// GenerateLemonSqueezySignature computes an HMAC-SHA256 hex signature for LemonSqueezy (X-Signature).
+func GenerateLemonSqueezySignature(payload []byte, secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyLemonSqueezySignature validates a LemonSqueezy X-Signature header using constant-time comparison.
+func VerifyLemonSqueezySignature(payload []byte, signatureHeader string, secret string) bool {
+	if secret == "" || signatureHeader == "" {
+		return false
+	}
+	expected := GenerateLemonSqueezySignature(payload, secret)
+	return hmac.Equal([]byte(signatureHeader), []byte(expected))
+}
+
+// GeneratePaddleSignature computes a Paddle-Signature header: ts=<unix_ts>;h1=<hex>.
+func GeneratePaddleSignature(payload []byte, secret string, timestamp time.Time) string {
+	ts := strconv.FormatInt(timestamp.Unix(), 10)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ts))
+	mac.Write([]byte(":"))
+	mac.Write(payload)
+	signature := hex.EncodeToString(mac.Sum(nil))
+	return fmt.Sprintf("ts=%s;h1=%s", ts, signature)
+}
+
+// VerifyPaddleSignature validates a Paddle-Signature header against the payload and tolerance.
+func VerifyPaddleSignature(payload []byte, header string, secret string, tolerance time.Duration) bool {
+	if secret == "" || header == "" {
+		return false
+	}
+
+	parts := strings.Split(header, ";")
+	var timestampStr string
+	var signatures []string
+
+	for _, part := range parts {
+		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		if kv[0] == "ts" {
+			timestampStr = kv[1]
+		} else if kv[0] == "h1" {
+			signatures = append(signatures, kv[1])
+		}
+	}
+
+	if timestampStr == "" || len(signatures) == 0 {
+		return false
+	}
+
+	tsInt, err := strconv.ParseInt(timestampStr, 10, 64)
+	if err != nil {
+		return false
+	}
+
+	if tolerance > 0 {
+		eventTime := time.Unix(tsInt, 0)
+		diff := time.Since(eventTime)
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > tolerance {
+			return false
+		}
+	}
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(timestampStr))
+	mac.Write([]byte(":"))
+	mac.Write(payload)
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+
+	for _, sig := range signatures {
+		if hmac.Equal([]byte(sig), []byte(expectedSig)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// GenerateRazorpaySignature computes an HMAC-SHA256 hex signature for Razorpay (X-Razorpay-Signature).
+func GenerateRazorpaySignature(payload []byte, secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyRazorpaySignature validates a Razorpay X-Razorpay-Signature header using constant-time comparison.
+func VerifyRazorpaySignature(payload []byte, signatureHeader string, secret string) bool {
+	if secret == "" || signatureHeader == "" {
+		return false
+	}
+	expected := GenerateRazorpaySignature(payload, secret)
+	return hmac.Equal([]byte(signatureHeader), []byte(expected))
+}
+
 // ResignWebhook inspects the request headers, detects the provider, and updates the signature header with newly calculated HMAC.
 func ResignWebhook(req *HTTPRequest, secret string) error {
 	if req == nil {
@@ -187,6 +287,21 @@ func ResignWebhook(req *HTTPRequest, secret string) error {
 		sig, ts := GenerateSlackSignature(req.Body, secret, now)
 		req.Headers["X-Slack-Signature"] = []string{sig}
 		req.Headers["X-Slack-Request-Timestamp"] = []string{ts}
+		return nil
+
+	case "lemonsqueezy":
+		sig := GenerateLemonSqueezySignature(req.Body, secret)
+		req.Headers["X-Signature"] = []string{sig}
+		return nil
+
+	case "paddle":
+		sig := GeneratePaddleSignature(req.Body, secret, now)
+		req.Headers["Paddle-Signature"] = []string{sig}
+		return nil
+
+	case "razorpay":
+		sig := GenerateRazorpaySignature(req.Body, secret)
+		req.Headers["X-Razorpay-Signature"] = []string{sig}
 		return nil
 
 	default:

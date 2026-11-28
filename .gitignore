@@ -36,6 +36,7 @@ artifacts/superpowers/
 .github/workflows/*
 !.github/workflows/ci.yml
 !.github/workflows/release.yml
+!.github/workflows/docker-publish.yml
 
 # AI Assistants & Agent Configurations
 .agents/

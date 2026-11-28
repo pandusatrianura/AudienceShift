@@ -15,6 +15,8 @@ type SynthesizedTypes struct {
 	Go         string `json:"go"`
 	TypeScript string `json:"typescript"`
 	Zod        string `json:"zod"`
+	Python     string `json:"python"`
+	Rust       string `json:"rust"`
 }
 
 // Common initialisms that should remain all-uppercase in Go identifiers.
@@ -126,6 +128,44 @@ func splitIntoWords(s string) []string {
 	return words
 }
 
+// toSnakeCase converts camelCase, kebab-case, or PascalCase to idiomatic snake_case.
+func toSnakeCase(s string) string {
+	if s == "" {
+		return ""
+	}
+	words := splitIntoWords(s)
+	for i, w := range words {
+		words[i] = strings.ToLower(w)
+	}
+	res := strings.Join(words, "_")
+	if res == "" {
+		return "field"
+	}
+	if unicode.IsDigit(rune(res[0])) {
+		res = "x_" + res
+	}
+	return res
+}
+
+var pythonKeywords = map[string]bool{
+	"False": true, "None": true, "True": true, "and": true, "as": true, "assert": true,
+	"async": true, "await": true, "break": true, "class": true, "continue": true, "def": true,
+	"del": true, "elif": true, "else": true, "except": true, "finally": true, "for": true,
+	"from": true, "global": true, "if": true, "import": true, "in": true, "is": true,
+	"lambda": true, "nonlocal": true, "not": true, "or": true, "pass": true, "raise": true,
+	"return": true, "try": true, "while": true, "with": true, "yield": true,
+}
+
+var rustKeywords = map[string]bool{
+	"as": true, "break": true, "const": true, "continue": true, "crate": true, "else": true,
+	"enum": true, "extern": true, "false": true, "fn": true, "for": true, "if": true,
+	"impl": true, "in": true, "let": true, "loop": true, "match": true, "mod": true,
+	"move": true, "mut": true, "pub": true, "ref": true, "return": true, "self": true,
+	"Self": true, "static": true, "struct": true, "super": true, "trait": true, "true": true,
+	"type": true, "unsafe": true, "use": true, "where": true, "while": true, "async": true,
+	"await": true, "dyn": true,
+}
+
 // InferredType represents the intermediate type system.
 type InferredType struct {
 	Kind       string                  // "string", "int", "float", "bool", "time", "null", "array", "object"
@@ -201,11 +241,15 @@ func Synthesize(rootName string, rawJSON []byte) (*SynthesizedTypes, error) {
 	goCode := generateGo(rootName, inferred)
 	tsCode := generateTS(rootName, inferred)
 	zodCode := generateZod(rootName, inferred)
+	pyCode := generatePython(rootName, inferred)
+	rustCode := generateRust(rootName, inferred)
 
 	return &SynthesizedTypes{
 		Go:         goCode,
 		TypeScript: tsCode,
 		Zod:        zodCode,
+		Python:     pyCode,
+		Rust:       rustCode,
 	}, nil
 }
 
@@ -469,5 +513,205 @@ func zodTypeString(t InferredType) string {
 		return t.StructName + "Schema"
 	default:
 		return "z.unknown()"
+	}
+}
+
+// --- Python Generation ---
+
+func generatePython(rootName string, t InferredType) string {
+	classes := make(map[string]string)
+	hasTime := collectClassesPython(t, classes)
+
+	var b strings.Builder
+	if hasTime {
+		b.WriteString("from datetime import datetime\n")
+	}
+	b.WriteString("from typing import Any, List, Optional\n")
+	b.WriteString("from pydantic import BaseModel, Field\n\n")
+
+	keys := make([]string, 0, len(classes))
+	for k := range classes {
+		keys = append(keys, k)
+	}
+	// Children first, then root class
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i] == rootName {
+			return false
+		}
+		if keys[j] == rootName {
+			return true
+		}
+		return keys[i] < keys[j]
+	})
+
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(classes[k])
+	}
+	return b.String()
+}
+
+func collectClassesPython(t InferredType, classes map[string]string) bool {
+	hasTime := false
+	if t.Kind == "time" {
+		return true
+	}
+	if t.Kind == "array" && t.ElemType != nil {
+		if collectClassesPython(*t.ElemType, classes) {
+			hasTime = true
+		}
+	}
+	if t.Kind == "object" {
+		var b strings.Builder
+		b.WriteString(fmt.Sprintf("class %s(BaseModel):\n", t.StructName))
+
+		keys := make([]string, 0, len(t.Fields))
+		for k := range t.Fields {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+
+		if len(keys) == 0 {
+			b.WriteString("    pass\n")
+		}
+
+		for _, k := range keys {
+			field := t.Fields[k]
+			if collectClassesPython(field, classes) {
+				hasTime = true
+			}
+			fieldName := toSnakeCase(k)
+			pyType := pythonTypeString(field)
+			isKeyword := pythonKeywords[fieldName]
+			if isKeyword {
+				fieldName = fieldName + "_"
+			}
+
+			if fieldName != k || isKeyword {
+				b.WriteString(fmt.Sprintf("    %s: Optional[%s] = Field(default=None, alias=\"%s\")\n", fieldName, pyType, k))
+			} else {
+				b.WriteString(fmt.Sprintf("    %s: Optional[%s] = None\n", fieldName, pyType))
+			}
+		}
+		classes[t.StructName] = strings.TrimRight(b.String(), "\n")
+	}
+	return hasTime
+}
+
+func pythonTypeString(t InferredType) string {
+	switch t.Kind {
+	case "string":
+		return "str"
+	case "int":
+		return "int"
+	case "float":
+		return "float"
+	case "bool":
+		return "bool"
+	case "time":
+		return "datetime"
+	case "null":
+		return "Any"
+	case "array":
+		if t.ElemType == nil {
+			return "List[Any]"
+		}
+		return fmt.Sprintf("List[%s]", pythonTypeString(*t.ElemType))
+	case "object":
+		return t.StructName
+	default:
+		return "Any"
+	}
+}
+
+// --- Rust Generation ---
+
+func generateRust(rootName string, t InferredType) string {
+	structs := make(map[string]string)
+	collectStructsRust(t, structs)
+
+	var b strings.Builder
+	b.WriteString("use serde::{Deserialize, Serialize};\n\n")
+
+	keys := make([]string, 0, len(structs))
+	for k := range structs {
+		keys = append(keys, k)
+	}
+	// Root first, then alphabetical children
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i] == rootName {
+			return true
+		}
+		if keys[j] == rootName {
+			return false
+		}
+		return keys[i] < keys[j]
+	})
+
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(structs[k])
+	}
+	return b.String()
+}
+
+func collectStructsRust(t InferredType, structs map[string]string) {
+	if t.Kind == "array" && t.ElemType != nil {
+		collectStructsRust(*t.ElemType, structs)
+	}
+	if t.Kind == "object" {
+		var b strings.Builder
+		b.WriteString("#[derive(Debug, Clone, Serialize, Deserialize)]\n")
+		b.WriteString(fmt.Sprintf("pub struct %s {\n", t.StructName))
+
+		keys := make([]string, 0, len(t.Fields))
+		for k := range t.Fields {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+
+		for _, k := range keys {
+			field := t.Fields[k]
+			collectStructsRust(field, structs)
+			fieldName := toSnakeCase(k)
+			rustType := rustTypeString(field)
+			if rustKeywords[fieldName] {
+				fieldName = "r#" + fieldName
+			}
+			b.WriteString(fmt.Sprintf("    #[serde(rename = \"%s\")]\n", k))
+			b.WriteString(fmt.Sprintf("    pub %s: Option<%s>,\n", fieldName, rustType))
+		}
+		b.WriteString("}")
+		structs[t.StructName] = b.String()
+	}
+}
+
+func rustTypeString(t InferredType) string {
+	switch t.Kind {
+	case "string":
+		return "String"
+	case "int":
+		return "i64"
+	case "float":
+		return "f64"
+	case "bool":
+		return "bool"
+	case "time":
+		return "String /* ISO 8601 */"
+	case "null":
+		return "serde_json::Value"
+	case "array":
+		if t.ElemType == nil {
+			return "Vec<serde_json::Value>"
+		}
+		return fmt.Sprintf("Vec<%s>", rustTypeString(*t.ElemType))
+	case "object":
+		return t.StructName
+	default:
+		return "serde_json::Value"
 	}
 }

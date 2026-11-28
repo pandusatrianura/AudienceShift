@@ -133,4 +133,37 @@ func TestBuildRequestWithSignatures(t *testing.T) {
 	if twilioReq.Header("X-Twilio-Signature") != twilioSig {
 		t.Errorf("expected X-Twilio-Signature to be %q, got %q", twilioSig, twilioReq.Header("X-Twilio-Signature"))
 	}
+
+	// 8. LemonSqueezy with signature
+	lsSecret := "ls_secret_789"
+	lsReq, err := cat.BuildRequest("lemonsqueezy:order_created", lsSecret)
+	if err != nil {
+		t.Fatalf("BuildRequest LemonSqueezy failed: %v", err)
+	}
+	lsSig := lsReq.Header("X-Signature")
+	if !inspector.VerifyLemonSqueezySignature(lsReq.Body, lsSig, lsSecret) {
+		t.Fatalf("generated LemonSqueezy signature failed verification")
+	}
+
+	// 9. Paddle with signature
+	paddleSecret := "paddle_secret_abc"
+	paddleReq, err := cat.BuildRequest("paddle:subscription_created", paddleSecret)
+	if err != nil {
+		t.Fatalf("BuildRequest Paddle failed: %v", err)
+	}
+	paddleSig := paddleReq.Header("Paddle-Signature")
+	if !inspector.VerifyPaddleSignature(paddleReq.Body, paddleSig, paddleSecret, 1*time.Minute) {
+		t.Fatalf("generated Paddle signature failed verification")
+	}
+
+	// 10. Razorpay with signature
+	rzpSecret := "rzp_secret_def"
+	rzpReq, err := cat.BuildRequest("razorpay:payment_captured", rzpSecret)
+	if err != nil {
+		t.Fatalf("BuildRequest Razorpay failed: %v", err)
+	}
+	rzpSig := rzpReq.Header("X-Razorpay-Signature")
+	if !inspector.VerifyRazorpaySignature(rzpReq.Body, rzpSig, rzpSecret) {
+		t.Fatalf("generated Razorpay signature failed verification")
+	}
 }

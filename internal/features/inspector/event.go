@@ -206,6 +206,12 @@ func DetectProvider(headers map[string][]string) string {
 			return "discord"
 		case strings.HasPrefix(keyLower, "x-twilio-signature"):
 			return "twilio"
+		case keyLower == "x-signature" || strings.Contains(keyLower, "lemonsqueezy"):
+			return "lemonsqueezy"
+		case strings.HasPrefix(keyLower, "paddle-signature"):
+			return "paddle"
+		case strings.HasPrefix(keyLower, "x-razorpay-signature"):
+			return "razorpay"
 		}
 	}
 	return "generic"

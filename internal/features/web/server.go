@@ -58,6 +58,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/events/stream", s.handleStream)
 	s.mux.HandleFunc("/api/events/clear", s.handleClear)
 	s.mux.HandleFunc("/api/events/export", s.handleExport)
+	s.mux.HandleFunc("/api/events/export/har", s.handleExportHAR)
 	s.mux.HandleFunc("/api/replay", s.handleReplay)
 	s.mux.HandleFunc("/api/catalog", s.handleCatalog)
 	s.mux.HandleFunc("/api/catalog/trigger", s.handleCatalogTrigger)
@@ -356,6 +357,18 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if format == "har" {
+		data, err := inspector.ExportHAR(events)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=audienceshift-session-%s.har", time.Now().Format("20060102-150405")))
+		_, _ = w.Write(data)
+		return
+	}
+
 	// Default: JSON export
 	data, err := inspector.ExportJSON(events, includeSecrets)
 	if err != nil {
@@ -364,6 +377,26 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=audienceshift-session-%s.json", time.Now().Format("20060102-150405")))
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleExportHAR(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Store == nil {
+		http.Error(w, "Store not configured", http.StatusInternalServerError)
+		return
+	}
+	events, err := s.opts.Store.List(1000)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data, err := inspector.ExportHAR(events)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=audienceshift-session-%s.har", time.Now().Format("20060102-150405")))
 	_, _ = w.Write(data)
 }
 

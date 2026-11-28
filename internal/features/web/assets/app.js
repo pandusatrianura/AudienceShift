@@ -285,7 +285,10 @@ async function renderTypesTab(container) {
 function renderTypesView(container) {
   if (!currentTypes) return;
   const activeCode = currentTypeLanguage === 'go' ? currentTypes.go :
-                     currentTypeLanguage === 'ts' ? currentTypes.typescript : currentTypes.zod;
+                     currentTypeLanguage === 'ts' ? currentTypes.typescript :
+                     currentTypeLanguage === 'zod' ? currentTypes.zod :
+                     currentTypeLanguage === 'py' ? (currentTypes.python || '') :
+                     (currentTypes.rust || '');
 
   container.innerHTML = `
     <div>
@@ -294,6 +297,8 @@ function renderTypesView(container) {
           <button class="btn ${currentTypeLanguage === 'go' ? '' : 'btn-secondary'}" onclick="setTypeLanguage('go')" style="padding: 4px 10px; font-size: 0.8rem;">Go Struct</button>
           <button class="btn ${currentTypeLanguage === 'ts' ? '' : 'btn-secondary'}" onclick="setTypeLanguage('ts')" style="padding: 4px 10px; font-size: 0.8rem;">TypeScript</button>
           <button class="btn ${currentTypeLanguage === 'zod' ? '' : 'btn-secondary'}" onclick="setTypeLanguage('zod')" style="padding: 4px 10px; font-size: 0.8rem;">Zod Schema</button>
+          <button class="btn ${currentTypeLanguage === 'py' ? '' : 'btn-secondary'}" onclick="setTypeLanguage('py')" style="padding: 4px 10px; font-size: 0.8rem;">Python Pydantic</button>
+          <button class="btn ${currentTypeLanguage === 'rust' ? '' : 'btn-secondary'}" onclick="setTypeLanguage('rust')" style="padding: 4px 10px; font-size: 0.8rem;">Rust Serde</button>
         </div>
         <button id="btn-copy-type" class="btn btn-secondary" onclick="copyCurrentType()" style="padding: 4px 12px; font-size: 0.8rem;">📋 Copy ${currentTypeLanguage.toUpperCase()}</button>
       </div>
@@ -311,7 +316,10 @@ function setTypeLanguage(lang) {
 function copyCurrentType() {
   if (!currentTypes) return;
   const activeCode = currentTypeLanguage === 'go' ? currentTypes.go :
-                     currentTypeLanguage === 'ts' ? currentTypes.typescript : currentTypes.zod;
+                     currentTypeLanguage === 'ts' ? currentTypes.typescript :
+                     currentTypeLanguage === 'zod' ? currentTypes.zod :
+                     currentTypeLanguage === 'py' ? (currentTypes.python || '') :
+                     (currentTypes.rust || '');
   navigator.clipboard.writeText(activeCode).then(() => {
     const btn = document.getElementById('btn-copy-type');
     if (btn) {
