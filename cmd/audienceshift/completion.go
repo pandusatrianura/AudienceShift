@@ -57,7 +57,7 @@ func generateCompletion(shell string) (string, error) {
 		return zshCompletion, nil
 	case "fish":
 		return fishCompletion, nil
-	case "powershell", "ps":
+	case "powershell", "ps", "pwsh":
 		return powerShellCompletion, nil
 	default:
 		return "", fmt.Errorf("unsupported shell %q (supported: bash, zsh, fish, powershell)", shell)

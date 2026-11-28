@@ -7,7 +7,7 @@ import (
 )
 
 func TestGenerateCompletion(t *testing.T) {
-	shells := []string{"bash", "zsh", "fish", "powershell", "ps"}
+	shells := []string{"bash", "zsh", "fish", "powershell", "ps", "pwsh"}
 
 	for _, sh := range shells {
 		script, err := generateCompletion(sh)
